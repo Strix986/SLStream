@@ -52,34 +52,45 @@ class XnowmeProvider : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean {
-        var iframeUrl: String? = null
+        // Step 1: Get iframe URL from the video page
+        val doc = app.get(data).document
+        val iframeUrl = doc.selectFirst("meta[itemprop=embedUrl]")?.attr("content")
+            ?: doc.selectFirst("iframe")?.attr("src")
+            ?: return false
 
-        // Step 1: Load main page, intercept the iframe request
-        WebViewResolver(
-            Regex("""pxnw\.xyz/e/""")
-        ).resolveUsingWebView(
-            requestCreator("GET", data, referer = mainUrl),
-            requestCallBack = { request ->
-                if (request.url.toString().contains("pxnw.xyz/e/")) {
-                    iframeUrl = request.url.toString()
-                    true // stop WebView
-                } else false
-            }
-        )
+        // Step 2a: Try to extract .mp4 directly from the iframe page HTML
+        val iframeHtml = app.get(iframeUrl, referer = data).text
+        val directUrl = Regex("""https?://[^"'\s]+\.mp4[^"'\s]*""").find(iframeHtml)?.value
 
-        if (iframeUrl == null) return false
+        if (directUrl != null) {
+            callback(newExtractorLink(name, name, directUrl, ExtractorLinkType.VIDEO) {
+                this.headers = mapOf(
+                    "Accept-Language" to "en-GB,en-US;q=0.9,en;q=0.8",
+                    "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
+                )
+                this.quality = Qualities.Unknown.value
+            })
+            return true
+        }
 
-        // Step 2: Load the iframe page, intercept the .mp4 request
+        // Step 2b: Fallback — WebView to execute JS and intercept the video request
         val foundVideo = WebViewResolver(
             Regex("""\.mp4|\.m3u8""")
         ).resolveUsingWebView(
-            requestCreator("GET", iframeUrl!!, referer = data)
-        ).first ?: return false
+            requestCreator("GET", iframeUrl, referer = data)
+        ).first
 
-        callback(newExtractorLink(name, name, foundVideo.url.toString(), ExtractorLinkType.VIDEO) {
-            this.referer = "https://pxnw.xyz/"
-            this.quality = Qualities.Unknown.value
-        })
-        return true
+        if (foundVideo != null) {
+            callback(newExtractorLink(name, name, foundVideo.url.toString(), ExtractorLinkType.VIDEO) {
+                this.headers = mapOf(
+                    "Accept-Language" to "en-GB,en-US;q=0.9,en;q=0.8",
+                    "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
+                )
+                this.quality = Qualities.Unknown.value
+            })
+            return true
+        }
+
+        return false
     }
 }
