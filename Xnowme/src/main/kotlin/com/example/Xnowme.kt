@@ -56,7 +56,7 @@ class XnowmeProvider : MainAPI() {
                 ?: doc.selectFirst("meta[itemprop=embedUrl]")?.attr("content")
         ) ?: return false
 
-        // pxnw.xyz is a custom video host; try CloudStream's built-in extractor first
+        // pxnw.xyz is a  custom video host; try CloudStream's built-in extractor first
         // (it may not recognize pxnw.xyz — see "what you need to do" below)
         loadExtractor(iframe, data, subtitleCallback, callback)
         return true
