@@ -12,7 +12,14 @@ class XnowmeProvider : MainAPI() {
     override var lang = "si"
     override val supportedTypes = setOf(TvType.Movie)
     override val hasMainPage = true
-    override val mainPage = mainPageOf("$mainUrl/page/" to "Latest")
+    // Sort option used by the site -> row title
+    override val mainPage = mainPageOf(
+        "latest" to "Latest",
+        "most-viewed" to "Most Viewed",
+        "popular" to "Popular",
+        "longest" to "Longest",
+        "random" to "Random"
+    )
 
     private fun Element.toResult(): SearchResponse? {
         val link = fixUrlNull(selectFirst("a.thumb")?.attr("href")) ?: return null
@@ -23,9 +30,12 @@ class XnowmeProvider : MainAPI() {
     }
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
-        val items = app.get(request.data + page).document
-            .select("div.video-block").mapNotNull { it.toResult() }
-        return newHomePageResponse(request.name, items)
+        val doc = app.get("$mainUrl/page/$page/", params = mapOf("filter" to request.data)).document
+        val items = doc.select("div.video-block").mapNotNull { it.toResult() }.distinctBy { it.url }
+        return newHomePageResponse(
+            HomePageList(request.name, items, isHorizontalImages = true),
+            hasNext = doc.selectFirst("[rel=next]") != null
+        )
     }
 
     override suspend fun search(query: String): List<SearchResponse> =
