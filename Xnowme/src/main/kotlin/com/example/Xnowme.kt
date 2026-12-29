@@ -51,15 +51,11 @@ class XnowmeProvider : MainAPI() {
         callback: (ExtractorLink) -> Unit
     ): Boolean {
         val doc = app.get(data).document
-        val video = fixUrlNull(
-            doc.selectFirst("video[data-html5-video], video")?.attr("src")
-        ) ?: return false
-        if (video.isBlank()) return false
-
-        callback(newExtractorLink(name, name, video, ExtractorLinkType.VIDEO) {
-            this.referer = data
-            this.quality = Qualities.Unknown.value
-        })
+        val iframe = doc.selectFirst("iframe")?.attr("src")
+            ?: return false
+        
+        // Delegate to CloudStream's built-in extractor to handle the iframe host
+        loadExtractor(iframe, data, subtitleCallback, callback)
         return true
     }
 }
