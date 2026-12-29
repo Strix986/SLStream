@@ -52,14 +52,32 @@ class XnowmeProvider : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean {
+        var iframeUrl: String? = null
+
+        // Step 1: Load main page, intercept the iframe request
+        WebViewResolver(
+            Regex("""pxnw\.xyz/e/""")
+        ).resolveUsingWebView(
+            requestCreator("GET", data, referer = mainUrl),
+            requestCallBack = { request ->
+                if (request.url.toString().contains("pxnw.xyz/e/")) {
+                    iframeUrl = request.url.toString()
+                    true // stop WebView
+                } else false
+            }
+        )
+
+        if (iframeUrl == null) return false
+
+        // Step 2: Load the iframe page, intercept the .mp4 request
         val foundVideo = WebViewResolver(
             Regex("""\.mp4|\.m3u8""")
         ).resolveUsingWebView(
-            requestCreator("GET", data, referer = mainUrl)
+            requestCreator("GET", iframeUrl!!, referer = data)
         ).first ?: return false
 
         callback(newExtractorLink(name, name, foundVideo.url.toString(), ExtractorLinkType.VIDEO) {
-            this.referer = data
+            this.referer = "https://pxnw.xyz/"
             this.quality = Qualities.Unknown.value
         })
         return true
