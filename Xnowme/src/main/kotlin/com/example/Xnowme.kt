@@ -52,36 +52,20 @@ class XnowmeProvider : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean {
-        // Step 1: Get iframe URL from the video page
         val doc = app.get(data).document
         val iframeUrl = doc.selectFirst("meta[itemprop=embedUrl]")?.attr("content")
             ?: doc.selectFirst("iframe")?.attr("src")
             ?: return false
 
-        // Step 2a: Try to extract .mp4 directly from the iframe page HTML
         val iframeHtml = app.get(iframeUrl, referer = data).text
+        android.util.Log.d("Xnowme", "iframeHtml length=${iframeHtml.length}")
+        android.util.Log.d("Xnowme", "iframeHtml=${iframeHtml.take(2000)}")
+
         val directUrl = Regex("""https?://[^"'\s]+\.mp4[^"'\s]*""").find(iframeHtml)?.value
+        android.util.Log.d("Xnowme", "directUrl=$directUrl")
 
         if (directUrl != null) {
             callback(newExtractorLink(name, name, directUrl, ExtractorLinkType.VIDEO) {
-                this.headers = mapOf(
-                    "Accept-Language" to "en-GB,en-US;q=0.9,en;q=0.8",
-                    "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
-                )
-                this.quality = Qualities.Unknown.value
-            })
-            return true
-        }
-
-        // Step 2b: Fallback — WebView to execute JS and intercept the video request
-        val foundVideo = WebViewResolver(
-            Regex("""\.mp4|\.m3u8""")
-        ).resolveUsingWebView(
-            requestCreator("GET", iframeUrl, referer = data)
-        ).first
-
-        if (foundVideo != null) {
-            callback(newExtractorLink(name, name, foundVideo.url.toString(), ExtractorLinkType.VIDEO) {
                 this.headers = mapOf(
                     "Accept-Language" to "en-GB,en-US;q=0.9,en;q=0.8",
                     "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
