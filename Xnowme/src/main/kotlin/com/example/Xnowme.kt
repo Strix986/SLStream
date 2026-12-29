@@ -52,29 +52,45 @@ class XnowmeProvider : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean {
+        // Step 1: Get iframe URL from the video page
         val doc = app.get(data).document
         val iframeUrl = doc.selectFirst("meta[itemprop=embedUrl]")?.attr("content")
             ?: doc.selectFirst("iframe")?.attr("src")
             ?: return false
 
-        val iframeHtml = app.get(iframeUrl, referer = data).text
-        android.util.Log.d("Xnowme", "iframeHtml length=${iframeHtml.length}")
-        android.util.Log.d("Xnowme", "iframeHtml=${iframeHtml.take(2000)}")
+        // Step 2: Extract the video ID from the iframe URL
+        // iframeUrl looks like: https://pxnw.xyz/e/739mjk34i6gv?s1.pxnw.xyz/i/01/00000/739mjk34i6gv
+        val videoId = Regex("""/e/([a-z0-9]+)""").find(iframeUrl)?.groupValues?.get(1)
+            ?: return false
 
-        val directUrl = Regex("""https?://[^"'\s]+\.mp4[^"'\s]*""").find(iframeHtml)?.value
-        android.util.Log.d("Xnowme", "directUrl=$directUrl")
+        // Step 3: POST to /dl with the form fields to get the actual video URL
+        val dlUrl = "https://pxnw.xyz/dl"
+        val response = app.post(
+            dlUrl,
+            data = mapOf(
+                "op" to "embed",
+                "file_code" to videoId,
+                "auto" to "1",
+                "referer" to data  // or iframeUrl; try both
+            ),
+            headers = mapOf(
+                "Referer" to iframeUrl,
+                "Origin" to "https://pxnw.xyz",
+                "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
+            )
+        ).text
 
-        if (directUrl != null) {
-            callback(newExtractorLink(name, name, directUrl, ExtractorLinkType.VIDEO) {
-                this.headers = mapOf(
-                    "Accept-Language" to "en-GB,en-US;q=0.9,en;q=0.8",
-                    "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
-                )
-                this.quality = Qualities.Unknown.value
-            })
-            return true
-        }
+        // Step 4: Extract the .mp4 URL from the response
+        val videoUrl = Regex("""https?://[^"'\s]+\.mp4[^"'\s]*""").find(response)?.value
+            ?: return false
 
-        return false
+        callback(newExtractorLink(name, name, videoUrl, ExtractorLinkType.VIDEO) {
+            this.headers = mapOf(
+                "Accept-Language" to "en-GB,en-US;q=0.9,en;q=0.8",
+                "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
+            )
+            this.quality = Qualities.Unknown.value
+        })
+        return true
     }
 }
