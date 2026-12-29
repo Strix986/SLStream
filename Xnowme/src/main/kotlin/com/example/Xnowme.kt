@@ -52,43 +52,48 @@ class XnowmeProvider : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean {
+        val userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
+
         // Step 1: Get iframe URL from the video page
         val doc = app.get(data).document
-        val iframeUrl = doc.selectFirst("meta[itemprop=embedUrl]")?.attr("content")
-            ?: doc.selectFirst("iframe")?.attr("src")
+        val iframeUrl = fixUrlNull(
+            doc.selectFirst("meta[itemprop=embedUrl]")?.attr("content")?.ifBlank { null }
+                ?: doc.selectFirst("iframe[src*=/e/]")?.attr("src")
+                ?: doc.selectFirst("iframe[data-src*=/e/]")?.attr("data-src")
+        ) ?: return false
+
+        // Step 2: Extract the host and file code from the iframe URL
+        val host = Regex("""^https?://[^/]+""").find(iframeUrl)?.value ?: return false
+        val videoId = Regex("""/e/([A-Za-z0-9]+)""").find(iframeUrl)?.groupValues?.get(1)
             ?: return false
 
-        // Step 2: Extract the video ID from the iframe URL
-        // iframeUrl looks like: https://pxnw.xyz/e/739mjk34i6gv?s1.pxnw.xyz/i/01/00000/739mjk34i6gv
-        val videoId = Regex("""/e/([a-z0-9]+)""").find(iframeUrl)?.groupValues?.get(1)
-            ?: return false
-
-        // Step 3: POST to /dl with the form fields to get the actual video URL
-        val dlUrl = "https://pxnw.xyz/dl"
+        // Step 3: Request the player page
         val response = app.post(
-            dlUrl,
+            "$host/dl",
             data = mapOf(
                 "op" to "embed",
                 "file_code" to videoId,
                 "auto" to "1",
-                "referer" to data  // or iframeUrl; try both
+                "referer" to data
             ),
             headers = mapOf(
                 "Referer" to iframeUrl,
-                "Origin" to "https://pxnw.xyz",
-                "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
+                "Origin" to host,
+                "User-Agent" to userAgent
             )
         ).text
 
-        // Step 4: Extract the .mp4 URL from the response
-        val videoUrl = Regex("""https?://[^"'\s]+\.mp4[^"'\s]*""").find(response)?.value
+        // Step 4: Find the video URL, unpacking the player script if it is packed
+        val videoRegex = Regex("""https?://[^"'\s\\<>]+\.(?:m3u8|mp4)[^"'\s\\<>]*""")
+        fun findVideo(text: String) = videoRegex.find(text.replace("\\/", "/"))?.value
+        val videoUrl = findVideo(response)
+            ?: findVideo(getAndUnpack(response))
             ?: return false
 
-        callback(newExtractorLink(name, name, videoUrl, ExtractorLinkType.VIDEO) {
-            this.headers = mapOf(
-                "Accept-Language" to "en-GB,en-US;q=0.9,en;q=0.8",
-                "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
-            )
+        val type = if (videoUrl.contains(".m3u8")) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO
+        callback(newExtractorLink(name, name, videoUrl, type) {
+            this.referer = "$host/"
+            this.headers = mapOf("User-Agent" to userAgent)
             this.quality = Qualities.Unknown.value
         })
         return true
