@@ -3,6 +3,8 @@ package com.example
 import com.lagradost.cloudstream3.*
 import com.lagradost.cloudstream3.utils.*
 import org.jsoup.nodes.Element
+import com.lagradost.cloudstream3.network.WebViewResolver
+import com.lagradost.nicehttp.requestCreator
 
 class XnowmeProvider : MainAPI() {
     override var mainUrl = "https://pornxnow.me"
@@ -50,12 +52,16 @@ class XnowmeProvider : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean {
-        val doc = app.get(data).document
-        val iframe = doc.selectFirst("iframe")?.attr("src")
-            ?: return false
-        
-        // Delegate to CloudStream's built-in extractor to handle the iframe host
-        loadExtractor(iframe, data, subtitleCallback, callback)
+        val foundVideo = WebViewResolver(
+            Regex("""\.mp4|\.m3u8""")
+        ).resolveUsingWebView(
+            requestCreator("GET", data, referer = mainUrl)
+        ).first ?: return false
+
+        callback(newExtractorLink(name, name, foundVideo.url.toString(), ExtractorLinkType.VIDEO) {
+            this.referer = data
+            this.quality = Qualities.Unknown.value
+        })
         return true
     }
 }
